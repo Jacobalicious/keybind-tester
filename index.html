@@ -49,7 +49,7 @@
   #note { height:34px; font-size:20px; color:var(--bad); }
   #prog { position:absolute; top:22px; color:var(--dim); } #esc { position:absolute; bottom:22px; color:var(--dim); }
   #stageMap { width:760px; margin-top:26px; pointer-events:none; } #stageMap .key { color:var(--dim); border-color:transparent; }
-  #stageMap .key.cue { background:var(--accent); color:#06131f; } #stageMap .key.hold { border-color:var(--good); color:var(--ink); }
+  #stageMap .key.cue, #stageMouse .key.cue { background:var(--accent); color:#06131f; } #stageMap .key.hold { border-color:var(--good); color:var(--ink); }
   #stageMouse { display:flex; gap:5px; margin-top:12px; } #stageMouse .chip { width:auto; }
 </style>
 </head>
@@ -75,11 +75,13 @@
   <section class="panel">
     <h2>2. Tests</h2>
     <div class="bar">
+      <button class="main" id="goMove">Movement test: one round</button>
       <button class="main" id="goPress">Speed test: one round</button>
       <button class="main" id="goChain">Sequence test: one round</button>
       <span class="dim" id="counts"></span>
     </div>
-    <p class="dim" style="margin-top:12px"><b>Speed:</b> hold the movement key shown. When a key lights up, press it as fast as you can and try to keep moving.
+    <p class="dim" style="margin-top:12px"><b>Movement (do this one first):</b> compares WASD with other movement keys. Put your hand on the four keys shown, about 3 minutes a round.
+    You are told every key beforehand, so it measures your fingers and not your memory. Aim for 8 rounds over a few days.<br><b>Speed:</b> hold the movement key shown. When a key lights up, press it as fast as you can and try to keep moving.
     Aim for 9 rounds, spread out.<br><b>Sequence:</b> press the four keys shown, left to right, as fast as you can. Esc stops either test; finished tries are kept.</p>
   </section>
 
@@ -119,9 +121,10 @@ const DEFAULT_ON = 'Backquote Digit1 Digit2 Digit3 Digit4 Digit5 Digit6 F1 F2 F3
 const LABEL = Object.fromEntries([...ROWS.flat().map(k=>[k[0],k[1]]),...MOUSE,['Mouse0','Left click'],['Mouse2','Right click']]);
 const STORE = 'keybind-tester-v1';
 
-const fresh = () => ({ version:1, created:new Date().toISOString(), inputs:Object.fromEntries(DEFAULT_ON.map(c=>[c,{on:true}])), press:[], chain:[] });
+const fresh = () => ({ version:1, created:new Date().toISOString(), inputs:Object.fromEntries(DEFAULT_ON.map(c=>[c,{on:true}])), press:[], chain:[], move:[] });
 let data;
 try { data = JSON.parse(localStorage.getItem(STORE)) || fresh(); } catch { data = fresh(); }
+data.move ||= [];   // results saved before the movement test existed
 const persist = () => localStorage.setItem(STORE, JSON.stringify(data));
 const label = c => data.inputs[c]?.name || LABEL[c] || c.replace(/^Numpad/,'Num ').replace(/^Key|^Digit/,'');
 const targets = () => Object.keys(data.inputs).filter(c => data.inputs[c].on && !NEVER.includes(c));
@@ -145,7 +148,7 @@ function drawCheck() {
     const n=document.createElement('input'); n.placeholder='which button?'; n.value=data.inputs[c].name||''; n.onclick=e=>e.stopPropagation(); n.oninput=()=>{ data.inputs[c].name=n.value.trim(); persist(); }; k.append(n); return k; }));
   if (!ex.length) $('extras').innerHTML='<span class="dim">none yet</span>';
   const perKey = targets().map(t => data.press.filter(p=>p.target===t).length);
-  $('counts').textContent = `${targets().length} inputs selected · ${data.press.length} speed tries (${perKey.length?Math.min(...perKey):0} of 9 on the least-tested) · ${data.chain.length} sequences`;
+  $('counts').textContent = `${targets().length} inputs selected · ${data.press.length} speed tries (${perKey.length?Math.min(...perKey):0} of 9 on the least-tested) · ${data.chain.length} sequences · ${new Set(data.move.map(m=>m.session)).size} movement rounds`;
 }
 function light(code, on) { document.querySelectorAll(`#map [data-code="${CSS.escape(code)}"],#mouse [data-code="${CSS.escape(code)}"],#extras [data-code="${CSS.escape(code)}"]`).forEach(k=>k.classList.toggle('down',on)); }
 
@@ -290,6 +293,77 @@ function sequenceRound() {
   begin(r);
 }
 
+/* ---------- movement test: the same finger jobs on different movement keys ---------- */
+// f/l/b/r = forward, left, back, right. solve.py has the same table.
+const CLUSTERS = {
+  WASD:{f:'KeyW',l:'KeyA',b:'KeyS',r:'KeyD'}, ESDF:{f:'KeyE',l:'KeyS',b:'KeyD',r:'KeyF'},
+  RDFG:{f:'KeyR',l:'KeyD',b:'KeyF',r:'KeyG'}, DSCF:{f:'KeyD',l:'KeyS',b:'KeyC',r:'KeyF'},
+};
+const STRAFE_MS = 4000, REACHES = 8;
+function moveRound() {
+  const session = new Date().toISOString(), trials = [];
+  for (const name of shuffle(Object.keys(CLUSTERS))) {
+    const keys = Object.values(CLUSTERS[name]);
+    const pool = [...new Set([...targets(), ...MOVE])].filter(c => !keys.includes(c));
+    const used = c => data.move.filter(m=>m.kind==='reach' && m.cluster===name && m.target===c).length;
+    trials.push({ kind:'place', name }, { kind:'strafe', name });
+    shuffle(pool).sort((a,b)=>used(a)-used(b)).slice(0,REACHES).forEach((target,i) => trials.push({ kind:'reach', name, target, side:i%2?'l':'r' }));
+  }
+  const total = trials.length; let cur, C, phase, t0, hit, log, lostFrom, lost, dropped, wrong, early;
+  const moving = () => Object.values(C).some(k => held.has(k));
+  const order = () => [span(label(C.f)),span(label(C.l)),span(label(C.b)),span(label(C.r))];
+  const r = {
+    timer:0,
+    next() {
+      cur = trials.shift(); if (!cur) return stop('Round done. Save when you are finished for today.');
+      C = CLUSTERS[cur.name]; early=0; $('prog').textContent=`${total-trials.length} of ${total}`; this.arm();
+    },
+    paint(cue) { cueMap(cue, null); document.querySelectorAll('#stage .key').forEach(k => k.classList.toggle('hold', Object.values(C).includes(k.dataset.code))); },
+    arm(note='') {
+      clearTimeout(this.timer); wrong=[]; hit=null; log=[]; lost=0; lostFrom=null; dropped=false;
+      if (cur.kind==='place') { phase='place'; this.paint(null); return show('Hand on these: forward, left, back, right. Press each one to go on', order(), note, true); }
+      if (cur.kind==='strafe') { phase='strafeWait'; this.paint(null); return show('Swap left and right as fast as you can. Starts when you do', [span(label(C.l),'now'),span('⇄','arrow'),span(label(C.r),'now')], note); }
+      const plan = [span(label(cur.target)),span('→','arrow'),span(label(C[cur.side]))];
+      this.paint(cur.target);
+      if (!held.has(C.f)) { phase='wait'; return show(`Hold ${label(C.f)}. Coming up:`, plan, note, true); }
+      phase='ready'; show('Keep holding, wait for green', plan, note, true);
+      this.timer = setTimeout(() => {
+        phase='cue'; plan.forEach(x=>x.style.color='var(--good)'); $('small').textContent='Go!';
+        requestAnimationFrame(() => { if (run!==r || phase!=='cue') return; t0=performance.now(); phase='live'; });
+        this.timer = setTimeout(() => this.finish(true), 4000);
+      }, 1000+Math.random()*900);
+    },
+    press(code, t) {
+      if (phase==='place') { if (Object.values(C).includes(code) && !log.includes(code)) { log.push(code); $('big').children[Object.values(C).indexOf(code)].className='done'; } if (log.length===4) this.next(); return; }
+      if (phase==='strafeWait' || phase==='strafe') {
+        if (code!==C.l && code!==C.r) { if (phase==='strafe') wrong.push(code); return; }
+        if (phase==='strafeWait') { phase='strafe'; t0=t; this.timer=setTimeout(()=>this.finish(), STRAFE_MS); }
+        log.push([code===C.l?'l':'r',1,+(t-t0).toFixed(1)]); return;
+      }
+      if (phase==='wait') { if (code===C.f) this.arm(); return; }
+      if (phase==='ready' || phase==='cue') { early++; return this.arm('Too early, wait for green'); }
+      if (phase!=='live' && phase!=='back') return;
+      if (lostFrom!==null && Object.values(C).includes(code)) { lost+=t-lostFrom; lostFrom=null; }
+      if (phase==='live') { if (code===cur.target) { hit=t; phase='back'; } else if (code!==C.f) wrong.push(code); return; }
+      if (code===C[cur.side]) this.finish(false, t); else if (code!==C.f) wrong.push(code);
+    },
+    release(code, t) {
+      if (phase==='strafe') { if (code===C.l || code===C.r) log.push([code===C.l?'l':'r',0,+(t-t0).toFixed(1)]); return; }
+      if (phase==='ready' && code===C.f) return this.arm();
+      if ((phase==='cue' || phase==='live' || phase==='back') && Object.values(C).includes(code) && !moving()) { dropped=true; lostFrom=t; }
+    },
+    finish(timedOut=false, t=null) {
+      clearTimeout(this.timer);
+      if (phase==='cue') return this.arm();
+      const base = { session, kind:cur.kind, cluster:cur.name, wrong };
+      if (cur.kind==='strafe') data.move.push({ ...base, log });
+      else data.move.push({ ...base, target:cur.target, side:cur.side, early, dropped, ms:hit===null?null:+(hit-t0).toFixed(1), backMs:timedOut?null:+(t-hit).toFixed(1), lostMs:timedOut?null:+lost.toFixed(1) });
+      persist(); phase='pause'; show('', [span(timedOut?'Skipped':'✓')]); this.timer=setTimeout(()=>this.next(), cur.kind==='strafe'?900:350);
+    },
+  };
+  begin(r);
+}
+
 /* ---------- results ---------- */
 const RAMP = ['#0e3d7e','#0f4a96','#1757ac','#1b64be','#2370cd','#257de0','#338ced','#519ced','#6aabf1','#84b9f3','#9dc8f7','#b6d5f8','#cce3fd'];
 function stats() {
@@ -316,7 +390,7 @@ function drawResults() {
   for (const s of st) { const tr=tab.insertRow(); [label(s.code),ms(s.ms),s.n,pct(s.miss),pct(s.drop),ms(s.gap),s.aim===null?'–':Math.round(s.aim)+' px'].forEach(v=>tr.insertCell().textContent=v); }
   box.replaceChildren(map,other,leg,tab);
 }
-$('goPress').onclick=speedRound; $('goChain').onclick=sequenceRound;
+$('goMove').onclick=moveRound; $('goPress').onclick=speedRound; $('goChain').onclick=sequenceRound;
 $('save').onclick=()=>{ const a=document.createElement('a'), d=new Date(); a.href=URL.createObjectURL(new Blob([JSON.stringify(data)],{type:'application/json'}));
   a.download=`keybind-results-${d.toISOString().slice(0,16).replace(/[:T]/g,'-')}.json`; a.click(); setTimeout(()=>URL.revokeObjectURL(a.href),5000); $('saved').textContent='Saved to your Downloads folder.'; };
 $('reset').onclick=()=>{ if (confirm('Erase every result on this page? Saved files are not touched.')) { data=fresh(); persist(); drawCheck(); drawResults(); } };
