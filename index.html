@@ -68,7 +68,7 @@
       <div id="map"></div>
       <div id="mouse"></div>
     </div>
-    <p class="dim" style="margin-top:12px">Other inputs seen (extra mouse buttons land here once G HUB gives them a key; type which button it is):</p>
+    <p class="dim" style="margin-top:12px">Side buttons need the G HUB profile "Keybind test" (they send Numpad 1 to 8). Other inputs seen:</p>
     <div id="extras"></div>
   </section>
 
@@ -111,7 +111,8 @@ const ROWS = [
   [['ShiftLeft','Shift',2.3],...'ZXCVBNM'.split('').map(c=>['Key'+c,c,1]),['Comma',',',1],['Period','.',1],['Slash','/',1],['ShiftRight','R Shift',2.5]],
   [['ControlLeft','Ctrl',1.5],['MetaLeft','Win',1.2],['AltLeft','Alt',1.3],['Space','Space',6.2],['AltRight','R Alt',1.3],['ContextMenu','Menu',1.2],['ControlRight','R Ctrl',1.5]],
 ];
-const MOUSE = [['Mouse1','Wheel click'],['WheelUp','Wheel up'],['WheelDown','Wheel down'],['TiltLeft','Wheel tilt left'],['TiltRight','Wheel tilt right'],['Mouse3','Thumb back'],['Mouse4','Thumb forward']];
+// Side buttons send Numpad 1-8 through the G HUB profile "Keybind test" (map in NOTES.md).
+const MOUSE = [['Mouse1','Wheel click'],['WheelUp','Wheel up'],['WheelDown','Wheel down'],['Numpad8','Wheel tilt left'],['Numpad7','Wheel tilt right'],['Numpad6','Behind the wheel'],['Numpad5','Beside left click, front'],['Numpad4','Beside left click, back'],['Numpad3','Sniper (thumb)'],['Numpad2','Thumb forward'],['Numpad1','Thumb back']];
 const MOVE = ['KeyW','KeyA','KeyS','KeyD'], HOLDS = ['KeyW','KeyA','KeyD'];
 const NEVER = [...MOVE,'Escape','MetaLeft','MetaRight','Mouse0','Mouse2'];   // movement, stop key, Windows key, attack/use
 const DEFAULT_ON = 'Backquote Digit1 Digit2 Digit3 Digit4 Digit5 Digit6 F1 F2 F3 F4 F5 Tab KeyQ KeyE KeyR KeyT CapsLock KeyF KeyG ShiftLeft KeyZ KeyX KeyC KeyV KeyB ControlLeft AltLeft Space'.split(' ');
@@ -155,7 +156,7 @@ function press(code, t) {
   held.set(code, t);
   if (run) return run.press(code, t);
   const i = data.inputs[code] ||= {};
-  if (!i.seen) { i.seen=true; if (i.on===undefined) i.on = onMouse.has(code) || /^F(1[3-9]|2[0-4])$/.test(code); persist(); drawCheck(); }
+  if (!i.seen) { i.seen=true; if (i.on===undefined) i.on = onMouse.has(code) || /^(Tilt|Mouse[34])|^F(1[3-9]|2[0-4])$/.test(code); persist(); drawCheck(); }
   light(code, true);
 }
 function release(code, t) { held.delete(code); if (run) run.release(code, t); light(code, false); }
